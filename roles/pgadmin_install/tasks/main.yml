@@ -57,19 +57,9 @@
             storage: "{{ pgadmin_pvc_size }}"
   when: not ansible_check_mode
 
-- name: Wait for PVC "{{ pgadmin_pvc_name }}" to be Bound
-  kubernetes.core.k8s_info:
-    kubeconfig: "{{ kubeconfig_path | expanduser }}"
-    kind: PersistentVolumeClaim
-    name: "{{ pgadmin_pvc_name }}"
-    namespace: "{{ pgadmin_namespace }}"
-  register: _pgadmin_pvc
-  retries: 30
-  delay: 5
-  until:
-    - _pgadmin_pvc.resources | length > 0
-    - _pgadmin_pvc.resources[0].status.phase | default('') == 'Bound'
-  when: not ansible_check_mode
+# NOTA: nessuna wait per Bound qui — managed-csi usa WaitForFirstConsumer:
+# il PVC resta Pending finche' un pod non lo monta. Il bind avviene
+# automaticamente quando il Deployment (STEP 4) viene schedulato.
 
 # ---------------------------------------------------------------------------
 # STEP 2 — TLS Secret nel namespace di pgAdmin (copia del wildcard AlmavivA)
@@ -198,6 +188,22 @@
               - name: pgadmin-data
                 persistentVolumeClaim:
                   claimName: "{{ pgadmin_pvc_name }}"
+  when: not ansible_check_mode
+
+# Il Deployment è stato creato: ora managed-csi può bindare il PVC
+# (WaitForFirstConsumer — il pod è il consumatore che sblocca il provisioning).
+- name: Wait for PVC "{{ pgadmin_pvc_name }}" to be Bound
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig_path | expanduser }}"
+    kind: PersistentVolumeClaim
+    name: "{{ pgadmin_pvc_name }}"
+    namespace: "{{ pgadmin_namespace }}"
+  register: _pgadmin_pvc
+  retries: 30
+  delay: 5
+  until:
+    - _pgadmin_pvc.resources | length > 0
+    - _pgadmin_pvc.resources[0].status.phase | default('') == 'Bound'
   when: not ansible_check_mode
 
 # ---------------------------------------------------------------------------
